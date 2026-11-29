@@ -4,6 +4,29 @@ from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
+class AudioFrame:
+    """PCM16 little-endian audio on the shared monotonic session clock."""
+
+    source: str
+    start_ms: int
+    sample_rate: int
+    channels: int
+    pcm: bytes
+
+    def __post_init__(self) -> None:
+        if self.source not in ("mic", "remote"):
+            raise ValueError("source must be mic or remote")
+        if type(self.start_ms) is not int or self.start_ms < 0:
+            raise ValueError("start_ms must be a nonnegative integer")
+        if type(self.sample_rate) is not int or self.sample_rate < 1:
+            raise ValueError("sample_rate must be positive")
+        if type(self.channels) is not int or self.channels < 1:
+            raise ValueError("channels must be positive")
+        if not isinstance(self.pcm, bytes) or not self.pcm or len(self.pcm) % (2 * self.channels):
+            raise ValueError("pcm must contain complete PCM16 sample frames")
+
+
+@dataclass(frozen=True)
 class TranscriptEvent:
     seq: int | None
     utterance_id: str
