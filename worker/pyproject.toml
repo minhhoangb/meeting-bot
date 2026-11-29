@@ -1,0 +1,9 @@
+[project]
+name = "meeting-bot-worker"
+version = "0.1.0"
+description = "Transcription and minutes worker for meeting-bot"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
