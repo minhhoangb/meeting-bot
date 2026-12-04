@@ -46,7 +46,7 @@ class RollingTranscriber:
         if state is None:
             state = self._sources[frame.source] = _Source(frame.sample_rate, frame.channels, frame.start_ms)
         if (state.rate, state.channels) != (frame.sample_rate, frame.channels):
-            raise ValueError("Định dạng âm thanh thay đổi; hãy bắt đầu phiên mới")
+            raise ValueError("The audio format changed; please start a new session")
         if state.pcm and abs(frame.start_ms - state.end_ms) > 100:
             self._decode(frame.source, state, final=True)
             state.pcm.clear()
@@ -104,7 +104,7 @@ class RollingTranscriber:
             for start, end, text in raw:
                 if not (math.isfinite(start) and math.isfinite(end) and 0 <= start <= end
                         and end * 1000 <= state.end_ms - state.base_ms + 100):
-                    raise ValueError("Model trả mốc thời gian không hợp lệ")
+                    raise ValueError("The model returned invalid timestamps")
                 start_ms = max(0, round(state.base_ms + start * 1000))
                 end_ms = round(min(state.end_ms, state.base_ms + end * 1000))
                 # Time/position dedup, never a global removal of repeated text.
@@ -116,7 +116,7 @@ class RollingTranscriber:
                 if (not duplicate and (start_ms + end_ms) / 2 > state.committed_ms and text.strip()):
                     words.append((start_ms, end_ms, text.strip()))
             if any(a[0] > b[0] for a, b in zip(words, words[1:])):
-                raise ValueError("Model trả từ sai thứ tự thời gian")
+                raise ValueError("The model returned words out of chronological order")
         else:
             words = state.previous
 

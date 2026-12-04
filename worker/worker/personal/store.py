@@ -77,7 +77,7 @@ class LocalStore:
         session_dir.mkdir()  # Exclusive: never reuse or overwrite a previous meeting.
         for name, content in (
             ("transcript.jsonl", b""),
-            ("notes.md", "# Ghi chú cuộc họp\n\nChưa có ghi chú tổng hợp.\n".encode("utf-8")),
+            ("notes.md", "# Meeting notes\n\nNo compiled notes yet.\n".encode("utf-8")),
             ("session.json", session_bytes),
         ):
             destination = session_dir / name

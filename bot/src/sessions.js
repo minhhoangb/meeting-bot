@@ -40,10 +40,10 @@ export function createSessionHandlers(config, sessions, {
   async function handleJoin(interaction) {
     const voiceChannel = interaction.member?.voice?.channel;
     if (!interaction.guildId || !interaction.guild || !voiceChannel) {
-      return interaction.reply({ content: 'Bạn cần vào một kênh voice trong server trước.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Join a voice channel in this server first.', flags: MessageFlags.Ephemeral });
     }
     if (sessions.has(interaction.guildId)) {
-      return interaction.reply({ content: 'meeting-bot đang kết nối, ghi âm hoặc đóng một phiên trong server này.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'meeting-bot is already connecting, recording, or closing a session in this server.', flags: MessageFlags.Ephemeral });
     }
 
     const sessionId = `${Date.now()}-${randomBytes(3).toString('hex')}`;
@@ -76,9 +76,9 @@ export function createSessionHandlers(config, sessions, {
       });
       session.consentMessage = await interaction.editReply({
         content:
-          `🔴 **meeting-bot đã vào ${voiceChannel.name} và sẽ ghi âm để làm biên bản.**\n` +
-          'Chỉ người bấm "Đồng ý ghi âm" mới được ghi; ai không bấm sẽ không có trong biên bản. ' +
-          'Trong khi phiên đang ghi, bấm "Rút lại" để dừng và xóa phần đã ghi của bạn. File ghi âm bị xóa sau khi có biên bản.',
+          `🔴 **meeting-bot has joined ${voiceChannel.name} and will record audio to generate meeting minutes.**\n` +
+          'Only people who click "Agree to recording" will be recorded and included in the minutes. ' +
+          'While recording is active, click "Withdraw consent" to stop recording your voice and delete your audio. Audio files are deleted after the minutes are generated.',
         components: [createConsentButtons(sessionId)],
       });
       session.recorder.start();
@@ -111,13 +111,13 @@ export function createSessionHandlers(config, sessions, {
   async function handleStop(interaction) {
     const session = sessions.get(interaction.guildId);
     if (!session) {
-      return interaction.reply({ content: 'Hiện không có cuộc họp nào đang ghi.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'No meeting is currently being recorded.', flags: MessageFlags.Ephemeral });
     }
     if (interaction.user.id !== session.ownerId && !interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild)) {
-      return interaction.reply({ content: 'Chỉ người mở phiên hoặc người có quyền Quản lý server mới được dừng cuộc họp.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'Only the session owner or someone with Manage Server permission can stop this meeting.', flags: MessageFlags.Ephemeral });
     }
     if (session.state === 'joining' || session.state === 'stopping') {
-      return interaction.reply({ content: 'Phiên đang kết nối hoặc đang đóng. Vui lòng chờ rồi thử lại.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: 'This session is connecting or closing. Please wait and try again.', flags: MessageFlags.Ephemeral });
     }
 
     const previousState = session.state;
@@ -140,7 +140,7 @@ export function createSessionHandlers(config, sessions, {
       session.state = 'stop_failed';
       console.error(`Session ${session.sessionId}: could not finalize recording:`, error);
       await interaction.editReply({
-        content: `Chưa đóng xong phiên \`${session.sessionId}\`. Dữ liệu được giữ lại; người mở phiên hoặc quản lý server có thể dùng /stop để thử lại.`,
+        content: `Could not finish closing session \`${session.sessionId}\`. Data has been kept; the session owner or a server manager can use /stop to retry.`,
       });
       return;
     } finally {
@@ -148,14 +148,14 @@ export function createSessionHandlers(config, sessions, {
     }
     sessions.delete(interaction.guildId);
     try {
-      await interaction.editReply({ content: '⏹️ Đã dừng ghi âm. Đang làm biên bản, có thể mất vài phút…' });
+      await interaction.editReply({ content: '⏹️ Recording stopped. Generating meeting minutes; this may take a few minutes…' });
     } catch (error) {
       console.error(`Session ${session.sessionId}: could not update stop response:`, error);
     }
 
     if (manifest.segments.length === 0) {
       await rm(session.sessionDir, { recursive: true, force: true });
-      return session.textChannel.send('Không ghi được đoạn nói nào (chưa ai bấm "Đồng ý ghi âm"?).');
+      return session.textChannel.send('No speech was recorded (has anyone clicked "Agree to recording"?).');
     }
 
     try {
@@ -165,14 +165,14 @@ export function createSessionHandlers(config, sessions, {
     } catch (error) {
       console.error(`Session ${session.sessionId}:`, error);
       await session.textChannel.send(
-        `Không tạo hoặc gửi được biên bản. File ghi âm vẫn giữ ở phiên \`${session.sessionId}\` để thử lại; xóa thư mục đó nếu không cần nữa.`,
+        `Could not generate or send the minutes. Audio files are kept in session \`${session.sessionId}\` for retry; delete that folder if it is no longer needed.`,
       );
       return;
     }
     if (config.deleteAudio) {
       await rm(session.sessionDir, { recursive: true, force: true }).catch(async (error) => {
         console.error(`Session ${session.sessionId}: could not delete audio:`, error);
-        await session.textChannel.send(`Biên bản đã được gửi nhưng chưa xóa được audio của phiên \`${session.sessionId}\`. Người vận hành cần xóa thủ công.`);
+        await session.textChannel.send(`Minutes were sent, but audio could not be deleted for session \`${session.sessionId}\`. The operator must delete it manually.`);
       });
     }
   }

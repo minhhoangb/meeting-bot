@@ -1,19 +1,19 @@
 # meeting-bot
 
-Trợ lý ghi chú cuộc họp cá nhân, đang phát triển.
+A personal meeting notes assistant, currently in development.
 
-Phạm vi đã chốt:
+Agreed scope:
 
-- Windows và Linux.
-- Ghi chú khi người dùng họp trên Teams, Google Meet, Zoom hoặc Discord.
-- Bản đầu bắt đầu/dừng thủ công, lưu vào thư mục riêng trên máy.
-- Cập nhật ghi chú liên tục, giữ ngữ cảnh và gom các ý cùng vấn đề.
+- Windows and Linux.
+- Take notes while the user meets on Teams, Google Meet, Zoom, or Discord.
+- Start and stop manually in the first version, saving to a dedicated local folder.
+- Update notes continuously, preserve context, and group points about the same issue.
 
-Hiện có giao diện desktop tiếng Việt để thu riêng mic/âm thanh cuộc họp, nhận dạng tăng dần, lưu transcript và cập nhật ghi chú theo chủ đề. Bot Discord hoạt động riêng.
+The English desktop interface records the microphone and meeting audio separately, transcribes incrementally, saves the transcript, and updates topic notes. The Discord bot operates separately.
 
-## Giao diện ứng dụng cá nhân
+## Personal desktop application
 
-Trên Windows, mở **`Start-MeetingBot.cmd`** tại thư mục dự án. Cần Python >=3.11 có Tkinter và PyAudioWPatch. Nếu chưa cài môi trường, chạy từ thư mục dự án:
+On Windows, open **`Start-MeetingBot.cmd`** in the project folder. Python >=3.11 with Tkinter and PyAudioWPatch is required. If the environment is not installed, run from the project folder:
 
 ```powershell
 py -3 -m venv .venv
@@ -21,54 +21,54 @@ py -3 -m venv .venv
 .\Start-MeetingBot.cmd
 ```
 
-Trên Linux desktop, cần Tkinter (thường là gói `python3-tk`), `pactl`/`parec` và phiên PulseAudio hoặc PipeWire + `pipewire-pulse` đang chạy. Từ `worker/`, chạy bằng Python của môi trường đã cài dependency:
+On Linux desktops, Tkinter (usually the `python3-tk` package), `pactl`/`parec`, and an active PulseAudio or PipeWire + `pipewire-pulse` session are required. From `worker/`, use Python from the environment with the dependencies installed:
 
 ```sh
 python -m worker.personal.desktop
 ```
 
-1. Nhập tên cuộc họp, chọn đầu ra đang phát tiếng họp và microphone nếu muốn thu giọng của bạn. Microphone mặc định tắt; ứng dụng không tự thu lúc mở.
-2. Chọn thư mục lưu rồi bấm **Bắt đầu thu âm**. Các thanh tín hiệu giúp phát hiện nguồn chưa có tiếng; có tín hiệu không đảm bảo lời nói rõ.
-3. Xem **Lời thoại trực tiếp**: câu tạm được sửa tại chỗ, phân biệt nguồn **Microphone / Âm thanh cuộc họp**, không suy đoán danh tính người nói. UI hiện tối đa 200 câu gần nhất.
-4. Xem **Ghi chú theo chủ đề** và trạng thái xử lý. Dùng **Tạm dừng / Tiếp tục**; bấm **Kết thúc** để ngừng thu, chốt transcript rồi cập nhật ghi chú cuối. Chờ hoàn tất rồi bấm **Mở thư mục** để kiểm tra.
+1. Enter a meeting name, select the output playing the meeting audio, and optionally select a microphone to record your voice. The microphone is off by default; opening the application does not start recording.
+2. Choose a recording folder and click **Begin recording**. Signal meters help identify silent sources; a signal does not guarantee clear speech.
+3. Watch the **Live transcript**: provisional utterances are revised in place, with **Microphone / Meeting audio** source labels that do not infer speaker identities. The UI shows up to 200 recent utterances.
+4. Watch **Topic notes** and the processing status. Use **Pause / Resume**; click **End recording** to stop capture, finalize the transcript, and update the final notes. Wait for completion, then click **Open folder** to inspect the files.
 
-Phím tắt: **Alt+B** bắt đầu, **Alt+T** tạm dừng/tiếp tục, **Alt+K** kết thúc, **Alt+L** làm mới thiết bị.
+Keyboard shortcuts: **Alt+B** to begin, **Alt+T** to pause/resume, **Alt+K** to end, and **Alt+L** to refresh devices.
 
-Mỗi phiên tạo thư mục mới chứa `transcript.jsonl`, `notes.md`, `session.json` và `remote.wav`/`mic.wav` cho các nguồn đã nhận audio. Journal lưu ID/revision; đọc lại lấy bản sửa mới nhất (ví dụ API bên dưới). Ghi chú cập nhật cùng `notes.md`, lưu ID chủ đề, nguồn câu/revision và checkpoint trong `session.json`. Trạng thái thu nằm trong `metadata.status` và `recording`.
+Each session creates a new folder containing `transcript.jsonl`, `notes.md`, `session.json`, and `remote.wav`/`mic.wav` for sources that received audio. The journal stores IDs and revisions; replay returns the latest revision (see the API example below). Notes update the same `notes.md`, with topic IDs, source utterance/revision references, and a checkpoint in `session.json`. Recording status is stored in `metadata.status` and `recording`.
 
-Để tạo ghi chú, cấu hình đủ `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL` trong `.env` theo API tương thích OpenAI hiện có. **Transcript được gửi đến dịch vụ LLM đã chọn, kể cả nội dung tạm làm ngữ cảnh; dịch vụ bên ngoài nhận nội dung này. Lưu file local không có nghĩa AI chạy offline.** Thiếu cấu hình vẫn thu âm/lưu transcript bình thường, UI ghi rõ chưa tạo ghi chú.
+To generate notes, configure all of `LLM_BASE_URL`, `LLM_API_KEY`, and `LLM_MODEL` in `.env` for an existing OpenAI-compatible API. **The transcript is sent to the selected LLM service, including provisional content as context; this external service receives that content. Saving files locally does not mean the AI runs offline.** Without this configuration, recording and transcript saving continue normally, and the UI clearly states that notes are unavailable.
 
-AI chọn và gom **nguyên văn câu ổn định** theo chủ đề, giữ ID khi quay lại vấn đề và xét lại bản sửa transcript. Câu tạm chỉ làm ngữ cảnh; không tự sinh kết luận, người phụ trách hoặc hạn chót. Mỗi ý có nguồn `utterance_id@revision`; tiêu đề rút ngắn không đủ ngữ cảnh được thay bằng ID chủ đề. Đây là ghi chú trích lời có chọn lọc, chưa phải văn bản diễn giải tự do. Một worker LLM xử lý tuần tự; nội dung mới được gom cho lượt sau. Lỗi model/JSON/nguồn/lưu giữ ghi chú và checkpoint tốt gần nhất; UI báo lỗi hoặc mốc chưa xử lý hết, transcript tiếp tục lưu. Khi dừng, thử chốt lại theo transcript mới nhất rồi đóng kết nối LLM.
+AI selects and groups **complete, stable utterances verbatim** by topic, keeps IDs when an issue returns, and reconsiders transcript corrections. Provisional utterances provide context only; the AI does not infer conclusions, owners, or deadlines. Each point cites `utterance_id@revision`; shortened titles lacking sufficient context are replaced with a topic ID. Quotes and source titles retain the transcript's original language. These are selected quotations, not freely paraphrased notes. One LLM worker processes requests sequentially; new content is grouped for the next pass. Model, JSON, evidence, or storage errors preserve the last good notes and checkpoint; the UI reports errors or unapplied transcript content while the transcript continues to save. Stopping attempts to finalize notes against the latest transcript and then closes the LLM connection.
 
-**WAV được giữ trên máy**, có thể xóa thủ công khi không cần. WAV nối tiếp PCM khi resume, không chèn im lặng; journal giữ mốc thời gian phiên, gồm khoảng pause. Lỗi thu/ASR/lưu transcript giữ dữ liệu đã ghi và hiển thị đường dẫn; không báo hoàn tất. Lỗi ghi chú hiển thị riêng, không dừng thu. Đóng cửa sổ đợi dừng thu, chốt transcript và ghi chú.
+**WAV files are kept locally** and can be deleted manually when no longer needed. Resuming appends PCM without inserting silence; the journal preserves session timestamps, including pauses. Capture, ASR, or transcript storage errors preserve recorded data and display its location rather than reporting completion. Note errors are displayed separately and do not stop recording. Closing the window waits for capture to stop and for the transcript and notes to finalize.
 
-Whisper chạy local (CPU/int8, tiếng Việt), dùng `WHISPER_MODEL` trong `.env`, mặc định `small`. Cần cài đủ `requirements-personal.txt`; lần đầu có thể tải trọng số model. Nhận dạng dùng cửa sổ tối đa 30 giây, chạy khi thêm khoảng 2 giây audio, giữ đuôi chồng lấn 3 giây. ID/revision và đối chiếu từ/mốc thời gian ngăn nối lặp cửa sổ; đây là heuristic cần đánh giá với lời nói thật. UI báo số giây chờ; vượt hàng đợi 120 giây tổng hai nguồn sẽ dừng có lỗi, giữ WAV để không che giấu transcript thiếu. WAV tạm ASR được dọn sau mỗi lượt.
+Whisper runs locally (CPU/int8, Vietnamese), using `WHISPER_MODEL` from `.env`, defaulting to `small`. Install all of `requirements-personal.txt`; model weights may download on first use. Recognition uses a window of up to 30 seconds, runs after roughly 2 seconds of additional audio, and keeps a 3-second overlap. IDs, revisions, and word/timestamp alignment prevent duplicate window joins; this heuristic needs evaluation with real speech. The UI reports queued seconds; exceeding a combined 120-second queue across both sources stops with an error and keeps WAV files so an incomplete transcript is not hidden. Temporary ASR WAV files are removed after each pass.
 
-Requirements ghim PyAV 18.1.1 để tương thích faster-whisper 1.2.1; PyAV 19 làm lỗi đọc WAV. Môi trường đã cài trước đó cần chạy lại lệnh cài requirements ở trên.
+Requirements pin PyAV 18.1.1 for compatibility with faster-whisper 1.2.1; PyAV 19 causes WAV decoding errors. Existing environments should rerun the requirements installation command above.
 
-Đo thử ngày 03/12/2026 với model `small`, CPU/int8, WAV tiếng Anh tổng hợp 14,09 giây: xử lý một file mất 3,23 giây, nhưng đường ASR tăng dần theo bước 2 giây mất 19,28 giây (RTF 1,37). **Chưa theo kịp realtime trong phép thử tăng dần này.** WER 0 trên mẫu ngắn này không chứng minh độ chính xác tiếng Việt/họp thật; chưa đo độ trễ đầu cuối hay hai nguồn đồng thời.
+A test on December 3, 2026 used `small`, CPU/int8, and a 14.09-second synthetic English WAV: processing one file took 3.23 seconds, but incremental ASR in 2-second steps took 19.28 seconds (RTF 1.37). **The incremental path did not keep up with real time in this test.** WER 0 on this short sample does not establish accuracy for Vietnamese or real meetings; end-to-end latency and simultaneous sources have not been measured.
 
-Loopback thu **mọi âm thanh** trên đầu ra đã chọn, kể cả ứng dụng khác. Dùng tai nghe để giảm vọng. Luồng ASR/ghi chú đã kiểm thử bằng thành phần giả; chất lượng LLM thật và thiết bị Linux thật vẫn cần kiểm chứng riêng. Inference native đang chạy chưa có timeout/hủy cưỡng bức: thiết bị được đóng trước, giao diện vẫn phản hồi và chờ ASR khi kết thúc. LLM dùng timeout HTTP hiện có (120 giây mỗi thao tác mạng); stop chờ lượt đang chạy và lượt cuối. Mỗi lượt gửi toàn bộ transcript mới nhất cùng danh mục chủ đề; phiên dài có thể vượt context của nhà cung cấp và báo lỗi giữ bản tốt. Nếu tiến trình bị kill, phần chưa nhận dạng có thể chỉ còn trong WAV; chưa có retry/rebuild audio tự động.
+Loopback captures **all audio** on the selected output, including other applications. Use headphones to reduce echo. ASR and notes flows have been tested with fake components; real LLM quality and physical Linux devices still need separate validation. Native inference has no timeout or forced cancellation: devices close first, and the UI stays responsive while waiting for ASR at the end. The LLM uses the existing HTTP timeout (120 seconds per network operation); stopping waits for the current pass and the final pass. Each pass sends the entire latest transcript and topic registry; long sessions may exceed the provider's context window, reporting an error while preserving the last good version. If the process is killed, untranscribed content may exist only in WAV files; automatic audio retry/rebuild is not implemented.
 
-## API lưu phiên và kiểm tra thu âm
+## Session storage API and audio capture checks
 
-Phần lưu phiên dùng Python API, chạy từ thư mục `worker/`:
+Use the Python session storage API from `worker/`:
 
 ```python
 from pathlib import Path
 from worker.personal.models import TranscriptEvent
 from worker.personal.store import LocalStore
 
-store = LocalStore.create(Path.home() / "Meetings", "2026-11-29-hop-api", {"title": "Họp API"})
-saved = store.append(TranscriptEvent(None, "cau-1", 1, "mic", 0, 2000, "Kiểm tra API", "final"))
-store.save_notes("# Ghi chú\n\n- Kiểm tra API\n", {"topics": [], "applied_seq": saved.seq, "final": False})
+store = LocalStore.create(Path.home() / "Meetings", "2026-11-29-api-meeting", {"title": "API meeting"})
+saved = store.append(TranscriptEvent(None, "utterance-1", 1, "mic", 0, 2000, "Check the API", "final"))
+store.save_notes("# Notes\n\n- Check the API\n", {"topics": [], "applied_seq": saved.seq, "final": False})
 ```
 
-Thay đường dẫn `Meetings` để chọn nơi lưu. Mỗi phiên mới tạo riêng `transcript.jsonl`, `notes.md`, `session.json`; tên phiên đã tồn tại sẽ bị từ chối. Gọi `save_notes` để cập nhật cùng tài liệu. Mở lại bằng `LocalStore(store.session_dir)` và gọi `replay()` để lấy bản sửa mới nhất của từng câu. Dùng một instance ghi cho mỗi phiên.
+Change the `Meetings` path to choose where to save. Each new session creates its own `transcript.jsonl`, `notes.md`, and `session.json`; existing session names are rejected. Call `save_notes` to update the same document. Reopen with `LocalStore(store.session_dir)` and call `replay()` to retrieve the latest revision of each utterance. Use one writer instance per session.
 
-Lỗi ghi được trả về cho bên gọi; bản đã lưu được giữ lại. Nếu khôi phục `notes.md` cũng bị khóa, lỗi chỉ rõ đường dẫn bản sao phục hồi được giữ trên đĩa. Sau khi tiến trình bị ngắt, dựng lại ghi chú từ journal vì notes và checkpoint có thể chưa cùng lượt cập nhật.
+Write errors are returned to the caller, and saved data is preserved. If restoring `notes.md` is also blocked, the error identifies the recovery copy kept on disk. After a process interruption, rebuild notes from the journal because the notes and checkpoint may not reflect the same update.
 
-Kiểm tra thu âm, chạy trong `worker/`:
+Run audio capture checks from `worker/`:
 
 ```sh
 python -m pip install -r requirements-personal.txt
@@ -76,12 +76,12 @@ python -m worker.personal.capture_check --list-devices
 python -m worker.personal.capture_check --loopback "wasapi:13" --mic "wasapi:12" --seconds 5 --output ../data/audio-check-1
 ```
 
-Thay ID bằng kết quả liệt kê trên máy; Linux dùng `pulse:<source-name>` cho mic và monitor, cần `pactl`/`parec` cùng PulseAudio hoặc PipeWire + `pipewire-pulse`. Thư mục đầu ra phải mới. Dùng tai nghe, nói và phát âm thanh họp khi thu thử; nghe riêng `mic.wav` và `remote.wav`. Loopback lấy **mọi âm thanh** trên đầu ra đã chọn; chưa khử vọng khi dùng loa ngoài. WAV là bản chẩn đoán được giữ lại, xóa sau khi nghe nếu không cần.
+Replace device IDs with those listed on your machine. Linux uses `pulse:<source-name>` for microphones and monitors and requires `pactl`/`parec` with PulseAudio or PipeWire + `pipewire-pulse`. The output folder must be new. Use headphones, speak, and play meeting audio during the test; listen to `mic.wav` and `remote.wav` separately. Loopback captures **all audio** from the selected output; speaker echo cancellation is not implemented. Diagnostic WAV files are kept; delete them after listening if no longer needed.
 
-API chung: `AudioCapture(loopback_id, mic_id, on_frame)` trong `worker.personal.capture`, có `start/pause/resume/stop`. Callback chỉ enqueue nhanh; gọi `check_error()` thường xuyên để phát hiện mất thiết bị/overflow. `AudioFrame` chứa PCM16, nguồn `mic`/`remote`, mốc thời gian chung và sample rate/số kênh thực tế. Windows giữ định dạng thiết bị; Linux trả 48 kHz mono. Pause/stop đóng nguồn thật, resume giữ mốc thời gian phiên.
+Shared API: `AudioCapture(loopback_id, mic_id, on_frame)` in `worker.personal.capture`, with `start/pause/resume/stop`. The callback should only enqueue quickly; call `check_error()` regularly to detect disconnected devices or overflow. `AudioFrame` contains PCM16, the `mic`/`remote` source, shared timestamps, and the actual sample rate/channel count. Windows preserves the device format; Linux returns 48 kHz mono. Pause and stop close the actual sources; resume preserves the session timeline.
 
-Windows giữ thời điểm thu từ callback WASAPI qua hàng đợi. Linux ước lượng thời điểm từ PCM đến qua pipe; chưa đo độ lệch hai nguồn trên thiết bị Linux thật. Đổi nguồn ngoài lựa chọn, overflow hoặc backlog đều báo lỗi và dừng thu.
+Windows preserves WASAPI callback capture times through the queue. Linux estimates timestamps from PCM arriving through the pipe; alignment between the two sources has not been measured on physical Linux devices. Unexpected source changes, overflow, or backlog report an error and stop recording.
 
-Đã thử Windows/WASAPI với tín hiệu phát thử và micro, kiểm tra pause/stop; chưa xác nhận nghe rõ lời hai phía trong cuộc họp thật hoặc thử thiết bị Linux/PulseAudio/PipeWire thật.
+Windows/WASAPI has been tested with a playback test signal and microphone, including pause/stop. Clear speech from both sides of a real meeting and physical Linux/PulseAudio/PipeWire devices have not yet been verified.
 
-Chạy test: `python -m pytest -q` trong `worker/`, `npm test` trong `bot/`.
+Run tests: `python -m pytest -q` in `worker/`, and `npm test` in `bot/`.
