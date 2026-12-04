@@ -7,3 +7,12 @@ __pycache__/
 .venv/
 docs/
 PROJECT_CONTEXT.md
+
+# Keep tests and test-only dependencies local for learning.
+test/
+tests/
+*.test.*
+*.spec.*
+test_*.py
+*_test.py
+/worker/requirements-dev.txt
