@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import os
 import queue
 import struct
 import time
@@ -14,10 +12,19 @@ from pathlib import Path
 from threading import Event, Lock, Thread
 
 from worker.personal.capture import AudioCapture, CaptureError
+from worker.personal.store import LocalStore
+from worker.personal.transcription import LiveTranscription
+from worker.transcribe import WhisperTranscriber
+from worker.config import Settings
+from worker.personal.notes import NoteUpdater, configured_note_model
+
+
+_CONFIGURED = object()
 
 
 class RecordingSession:
-    def __init__(self, directory: Path, title: str, loopback_id: str, mic_id: str | None):
+    def __init__(self, directory: Path, title: str, loopback_id: str, mic_id: str | None,
+                 *, transcriber=None, note_model=_CONFIGURED):
         self.directory = Path(directory)
         self.title = title
         self.loopback_id = loopback_id
@@ -35,8 +42,25 @@ class RecordingSession:
         self._active_since = None
         self._elapsed = 0.0
         self._started_at = None
+        self._store = None
+        self._live = None
+        self._notes = None
+        self._note_model = note_model
+        self._transcriber = transcriber
         self._writer = Thread(target=self._write, name="recording-writer", daemon=True)
         self._capture = AudioCapture(loopback_id, mic_id, self._enqueue)
+
+    @property
+    def backlog_seconds(self):
+        return self._live.backlog_seconds if self._live else 0
+
+    def transcript_snapshot(self):
+        return self._live.snapshot() if self._live else (0, [])
+
+    def notes_snapshot(self):
+        return self._notes.snapshot() if self._notes else {
+            "markdown": "Chưa có ghi chú tổng hợp.", "status": "waiting",
+            "message": "Chưa bắt đầu tạo ghi chú.", "applied_seq": 0, "final": False}
 
     @property
     def elapsed(self) -> float:
@@ -71,6 +95,9 @@ class RecordingSession:
                         frame = self._pending.get(timeout=0.05)
                     except queue.Empty:
                         continue
+                    if frame is None:
+                        self._live.boundary()
+                        continue
                     audio_format = (frame.channels, frame.sample_rate)
                     if frame.source not in recordings:
                         recording = files.enter_context(wave.open(
@@ -87,13 +114,18 @@ class RecordingSession:
                     with self._lock:
                         self._peaks[frame.source] = max(self._peaks[frame.source], peak)
                         self._levels[frame.source] = (peak, time.monotonic())
+                    # Keep draining WAV even if ASR failed; the UI will stop capture.
+                    if self._live.error is None:
+                        try:
+                            self._live.submit(frame)
+                        except RuntimeError:
+                            if self._live.error is None:
+                                raise
         except Exception as error:
             self._writer_error = error
 
     def _save_metadata(self, status: str) -> None:
         metadata = {
-            "title": self.title,
-            "started_at": self._started_at,
             "status": status,
             "duration_seconds": round(self.elapsed, 3),
             "sources": {"remote": self.loopback_id, "mic": self.mic_id},
@@ -101,21 +133,27 @@ class RecordingSession:
             "missing_signal": self.missing_sources,
             "error": self._failure,
         }
-        staged = self.directory / "session.json.tmp"
-        with staged.open("w", encoding="utf-8") as output:
-            json.dump(metadata, output, ensure_ascii=False, indent=2)
-            output.flush()
-            os.fsync(output.fileno())
-        staged.replace(self.directory / "session.json")
+        self._store.update_recording(metadata)
 
     def start(self) -> None:
         if self._created or self._closed:
             raise RuntimeError("Create a new session to start another recording")
-        self.directory.mkdir(parents=True, exist_ok=False)
-        self._created = True
         self._started_at = datetime.now().astimezone().isoformat()
+        self._store = LocalStore.create(self.directory.parent, self.directory.name, {
+            "title": self.title, "started_at": self._started_at,
+            "sources": self._sources, "status": "starting"})
+        self._created = True
         try:
+            settings = Settings.from_env()
+            model = self._transcriber if self._transcriber is not None else WhisperTranscriber(
+                settings.whisper_model)
+            note_model = (configured_note_model(settings) if self._note_model is _CONFIGURED
+                          else self._note_model)
+            self._notes = NoteUpdater(self._store, note_model)
+            self._notes.start()
+            self._live = LiveTranscription(self._store, model, notes=self._notes)
             self._save_metadata("starting")
+            self._live.start()
             self._writer.start()
             self._capture.start()
             self._active_since = time.monotonic()
@@ -131,6 +169,8 @@ class RecordingSession:
     def check_error(self) -> None:
         if self._writer_error is not None:
             raise CaptureError(f"Cannot save audio: {self._writer_error}") from self._writer_error
+        if self._live is not None and self._live.error is not None:
+            raise self._live.error
         self._capture.check_error()
 
     def _freeze_clock(self) -> None:
@@ -144,6 +184,11 @@ class RecordingSession:
         finally:
             self._freeze_clock()
         self.check_error()
+        # This marker follows all accepted frames without waiting on a failed writer.
+        try:
+            self._pending.put_nowait(None)
+        except queue.Full as error:
+            raise CaptureError("Hàng đợi lưu âm thanh quá tải khi tạm dừng") from error
         self._save_metadata("paused")
 
     def resume(self) -> None:
@@ -169,9 +214,15 @@ class RecordingSession:
             self._done.set()
             if self._writer.ident is not None:
                 self._writer.join()
+            if self._live is not None:
+                self._live.stop()
+            if self._notes is not None:
+                self._notes.stop()
             self._closed = True
         if self._writer_error is not None:
             error = CaptureError(f"Cannot save audio: {self._writer_error}")
+        if self._live is not None and self._live.error is not None:
+            error = self._live.error
         if error is not None:
             self._failure = str(error)
         try:

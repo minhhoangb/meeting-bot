@@ -37,6 +37,10 @@ class MeetingApp:
         self.mic_choices = {"Không thu microphone": None}
         self._results = queue.Queue()
         self._destroyed = False
+        self._transcript_version = -1
+        self._notes_markdown = None
+        self.notes_processing = tk.StringVar(value="Chưa bắt đầu tạo ghi chú.")
+        self.processing = tk.StringVar(value="Chưa nhận dạng. Mô hình chạy trên máy; lần đầu có thể cần tải trọng số.")
         self.title = tk.StringVar(value="Cuộc họp " + datetime.now().strftime("%d/%m/%Y"))
         self.folder = tk.StringVar(value=str(Path.home() / "Meetings"))
         self.loopback = tk.StringVar()
@@ -144,6 +148,11 @@ class MeetingApp:
         self.audio_notice = ttk.Label(setup, text="Lưu ý: thu mọi âm thanh trên đầu ra đã chọn. Dùng tai nghe để giảm vọng.",
                                       style="CardMuted.TLabel", wraplength=380)
         self.audio_notice.grid(row=11, column=0, sticky="w")
+        self.ai_notice = ttk.Label(setup, text="AI: khi cấu hình LLM, lời thoại được gửi đến dịch vụ LLM đã chọn; "
+            "dịch vụ bên ngoài nhận nội dung transcript. File lưu trên máy không có nghĩa AI chạy offline. "
+            "Thiếu cấu hình: vẫn thu âm/lưu transcript, chưa tạo ghi chú.",
+            style="CardMuted.TLabel", wraplength=380)
+        self.ai_notice.grid(row=12, column=0, sticky="w", pady=(12, 0))
 
         panel = ttk.Frame(body, style="Card.TFrame", padding=20)
         panel.grid(row=0, column=1, sticky="nsew")
@@ -174,6 +183,39 @@ class MeetingApp:
         self.stop_button = ttk.Button(actions, text="Kết thúc", command=self.stop, underline=0)
         self.stop_button.grid(row=0, column=1, sticky="ew", padx=(4, 0))
 
+        transcript_panel = ttk.Frame(shell, style="Card.TFrame", padding=20)
+        transcript_panel.pack(fill="both", expand=True, pady=(14, 0))
+        ttk.Label(transcript_panel, text="03  Lời thoại trực tiếp", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(transcript_panel, textvariable=self.processing, style="CardMuted.TLabel",
+                  wraplength=700).pack(anchor="w", pady=(6, 8))
+        transcript_row = ttk.Frame(transcript_panel, style="Card.TFrame")
+        transcript_row.pack(fill="both", expand=True)
+        self.transcript = tk.Text(transcript_row, height=7, wrap="word", font=(font, 10),
+                                  background=PAPER, foreground=TEXT, relief="flat", padx=4, pady=4,
+                                  state="disabled", takefocus=True)
+        transcript_scroll = ttk.Scrollbar(transcript_row, command=self.transcript.yview)
+        self.transcript.configure(yscrollcommand=transcript_scroll.set)
+        transcript_scroll.pack(side="right", fill="y")
+        self.transcript.pack(side="left", fill="both", expand=True)
+        ttk.Label(transcript_panel, text="Hiện tối đa 200 câu gần nhất. Toàn bộ các lần sửa được lưu trong transcript.jsonl. "
+                  "Microphone và âm thanh cuộc họp là nguồn thu, không xác định danh tính người nói.",
+                  style="CardMuted.TLabel", wraplength=700).pack(anchor="w", pady=(8, 0))
+
+        notes_panel = ttk.Frame(shell, style="Card.TFrame", padding=20)
+        notes_panel.pack(fill="both", expand=True, pady=(14, 0))
+        ttk.Label(notes_panel, text="04  Ghi chú theo chủ đề", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(notes_panel, textvariable=self.notes_processing, style="CardMuted.TLabel",
+                  wraplength=700).pack(anchor="w", pady=(6, 8))
+        notes_row = ttk.Frame(notes_panel, style="Card.TFrame")
+        notes_row.pack(fill="both", expand=True)
+        self.notes = tk.Text(notes_row, height=9, wrap="word", font=(font, 10),
+                             background=PAPER, foreground=TEXT, relief="flat", padx=4, pady=4,
+                             state="disabled", takefocus=True)
+        notes_scroll = ttk.Scrollbar(notes_row, command=self.notes.yview)
+        self.notes.configure(yscrollcommand=notes_scroll.set)
+        notes_scroll.pack(side="right", fill="y")
+        self.notes.pack(side="left", fill="both", expand=True)
+
         self.message_label = ttk.Label(shell, textvariable=self.message, wraplength=900, justify="left")
         self.message_label.pack(anchor="w", fill="x", pady=(18, 8))
         saved = ttk.Frame(shell)
@@ -185,7 +227,7 @@ class MeetingApp:
         self.open_button.grid(row=0, column=1, sticky="e")
         ttk.Separator(shell).pack(fill="x", pady=(14, 10))
         self.footer = ttk.Label(shell,
-            text="WAV được giữ trên máy  ·  Ghi chú AI live chưa kết nối  ·  Alt+B: bắt đầu  /  Alt+T: tạm dừng  /  Alt+K: kết thúc",
+            text="WAV được giữ trên máy  ·  Ghi chú AI có nguồn transcript  ·  Alt+B: bắt đầu  /  Alt+T: tạm dừng  /  Alt+K: kết thúc",
             style="Muted.TLabel", wraplength=900)
         self.footer.pack(anchor="w")
         self._controls()
@@ -199,6 +241,7 @@ class MeetingApp:
         self.location_label.configure(wraplength=max(200, width - 160))
         self.output_hint.configure(wraplength=max(180, int(width * 0.6) - 65))
         self.audio_notice.configure(wraplength=max(180, int(width * 0.6) - 65))
+        self.ai_notice.configure(wraplength=max(180, int(width * 0.6) - 65))
         self.signal_label.configure(wraplength=max(150, int(width * 0.4) - 45))
 
     def _reveal_focus(self, event):
@@ -320,6 +363,10 @@ class MeetingApp:
         self.saved_directory = None
         self.location.set(str(directory))
         self.clock.set("00:00:00")
+        self._transcript_version = -1
+        self._notes_markdown = None
+        self._update_transcript(self.session)
+        self._update_notes(self.session)
         self.state = "starting"
         self.status.set("Đang mở thiết bị…")
         self.message_label.configure(foreground=TEXT)
@@ -330,7 +377,8 @@ class MeetingApp:
         self.state = "recording"
         self.status.set("●  Đang thu âm")
         self.status_label.configure(foreground=ACCENT)
-        self.message.set("Đang thu và lưu WAV vào thư mục đã chọn. Bấm Kết thúc để đóng bản ghi.")
+        self.message.set("Đang lưu WAV và nhận dạng trên máy. Lời thoại tạm có thể được sửa. "
+                         "Xem trạng thái ghi chú bên dưới; bấm Kết thúc để chốt transcript và ghi chú.")
         self.stop_button.focus_set()
 
     def toggle_pause(self):
@@ -352,11 +400,14 @@ class MeetingApp:
             return
         self.state = "stopping"
         self.status.set("Đang lưu và đóng…")
-        self.message.set("Đang đóng thiết bị và hoàn tất file. Vui lòng chờ…")
+        self.message.set("Đang đóng thiết bị, chốt transcript rồi cập nhật ghi chú cuối. LLM có thể cần thời gian; vui lòng chờ…")
         self._recording_task(self.session.stop, lambda value: self._stopped())
 
     def _stopped(self):
         session = self.session
+        self._update_transcript(session)
+        self._update_notes(session)
+        self.processing.set("Đã lưu transcript cuối vào transcript.jsonl.")
         self.saved_directory = session.directory
         self.clock.set(self._format_time(session.elapsed))
         missing = ["âm thanh cuộc họp" if source == "remote" else "microphone" for source in session.missing_sources]
@@ -367,7 +418,7 @@ class MeetingApp:
         self.signal.set("Đã dừng thu âm.")
         self.message.set("Đã đóng bản ghi nhưng chưa nhận được tín hiệu từ " + ", ".join(missing) +
                          ". Kiểm tra thiết bị/âm lượng trước phiên tiếp theo."
-                         if missing else "Đã lưu bản ghi. Mở thư mục và nghe lại từng file để kiểm tra lời nói.")
+                         if missing else "Đã lưu WAV và transcript. " + self.notes_processing.get())
         self.open_button.focus_set()
 
     def _show_error(self, text):
@@ -375,6 +426,9 @@ class MeetingApp:
         self.message.set(text)
 
     def _recording_failed(self, error, session):
+        self._update_transcript(session)
+        self._update_notes(session)
+        self.processing.set("Phiên chưa hoàn tất. Transcript đã lưu và WAV, nếu có, được giữ lại.")
         self.session = None
         self.saved_directory = session.directory if session.directory.is_dir() else None
         self.state = "error"
@@ -382,7 +436,7 @@ class MeetingApp:
         self.status_label.configure(foreground=ERROR)
         self.signal.set("Đã yêu cầu dừng thu âm.")
         notes = "\n".join(getattr(error, "__notes__", []))
-        self._show_error(f"Không hoàn tất bản ghi. Kiểm tra thiết bị và quyền/dung lượng thư mục, rồi thử lại. "
+        self._show_error(f"Không hoàn tất bản ghi/nhận dạng. Kiểm tra mô hình, thiết bị và quyền/dung lượng thư mục, rồi thử lại. "
                          f"Dữ liệu đã ghi, nếu có, được giữ tại:\n{session.directory}\nChi tiết: {error}" +
                          (f"\n{notes}" if notes else ""))
         # Keep an error visible instead of closing the window over it.
@@ -405,6 +459,47 @@ class MeetingApp:
         seconds = int(seconds)
         return f"{seconds // 3600:02}:{seconds // 60 % 60:02}:{seconds % 60:02}"
 
+    def _update_transcript(self, session):
+        version, events = session.transcript_snapshot()
+        backlog = session.backlog_seconds
+        self.processing.set(
+            f"Đang chờ xử lý: {backlog:.1f} giây âm thanh (tổng hai nguồn). "
+            + ("Xử lý đang chậm; bản WAV vẫn được giữ." if backlog >= 10 else
+               "Lần đầu có thể cần tải/nạp mô hình." if not events else "Đang nhận dạng trên máy."))
+        if version == self._transcript_version:
+            return
+        self._transcript_version = version
+        position = self.transcript.yview()
+        follow = position[1] >= .98
+        lines = []
+        for event in events:
+            if not event.text:
+                continue
+            source = "Microphone" if event.source == "mic" else "Âm thanh cuộc họp"
+            state = "Tạm" if event.status == "partial" else "Đã chốt"
+            lines.append(f"[{self._format_time(event.start_ms / 1000)}] {source} · {state}\n{event.text}\n")
+        self.transcript.configure(state="normal")
+        self.transcript.delete("1.0", "end")
+        self.transcript.insert("1.0", "\n".join(lines) or "Chưa có lời thoại. Đang chờ âm thanh để nhận dạng.")
+        self.transcript.configure(state="disabled")
+        if follow:
+            self.transcript.see("end")
+        else:
+            self.transcript.yview_moveto(position[0])
+
+    def _update_notes(self, session):
+        snapshot = session.notes_snapshot()
+        self.notes_processing.set(snapshot["message"])
+        if snapshot["markdown"] == self._notes_markdown:
+            return
+        self._notes_markdown = snapshot["markdown"]
+        position = self.notes.yview()
+        self.notes.configure(state="normal")
+        self.notes.delete("1.0", "end")
+        self.notes.insert("1.0", snapshot["markdown"])
+        self.notes.configure(state="disabled")
+        self.notes.yview_moveto(position[0])
+
     def _poll(self):
         if self._destroyed:
             return
@@ -422,6 +517,9 @@ class MeetingApp:
             else:
                 self._destroy()
                 return
+        if self.session is not None:
+            self._update_transcript(self.session)
+            self._update_notes(self.session)
         if self.session is not None and not self.busy:
             session = self.session
             self.clock.set(self._format_time(session.elapsed))

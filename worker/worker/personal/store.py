@@ -140,6 +140,29 @@ class LocalStore:
             latest, _, _ = self._read_journal()
             return sorted(latest.values(), key=lambda event: (event.start_ms, event.source, event.utterance_id))
 
+    def notes_snapshot(self) -> tuple[str, dict]:
+        with self._lock:
+            return ((self.session_dir / "notes.md").read_text(encoding="utf-8"),
+                    json.loads(_json(self._session["note_state"])))
+
+    def update_recording(self, state: dict) -> None:
+        """Publish capture status without replacing the notes/checkpoint schema."""
+        allowed = {"status", "duration_seconds", "sources", "audio_retained", "missing_signal", "error"}
+        if state.keys() - allowed or state.get("status") not in {
+            "starting", "recording", "paused", "completed", "failed"
+        }:
+            raise ValueError("invalid recording state")
+        with self._lock:
+            session = {**self._session, "recording": state,
+                       "metadata": {**self._session["metadata"], "status": state["status"]}}
+            destination = self.session_dir / "session.json"
+            temporary = _stage(destination, _json(session))
+            try:
+                os.replace(temporary, destination)
+                self._session = session
+            finally:
+                temporary.unlink(missing_ok=True)
+
     def save_notes(self, markdown: str, state: dict) -> None:
         """Save a revision; failures propagate so callers cannot report a false save.
 
