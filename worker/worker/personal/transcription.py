@@ -46,10 +46,10 @@ class LiveTranscription:
         duration = len(frame.pcm) / (2 * frame.channels * frame.sample_rate)
         with self._lock:
             if self._error or self._input_error or self._done.is_set():
-                raise RuntimeError(f"Nhận dạng đã dừng: {self._error or self._input_error or 'phiên đã đóng'}")
+                raise RuntimeError(f"Transcription stopped: {self._error or self._input_error or 'session closed'}")
             if self._backlog + duration > self._limit:
                 self._input_error = RuntimeError(
-                    f"Quá tải hàng đợi nhận dạng ({self._limit:g} giây). WAV được giữ; transcript chưa đầy đủ.")
+                    f"Transcription queue overflow ({self._limit:g} seconds). WAV files have been kept; the transcript is incomplete.")
                 raise self._input_error
             self._backlog += duration
             self._pending.put_nowait((frame, duration))
@@ -66,7 +66,7 @@ class LiveTranscription:
         try:
             saved = self.notes.accept(event) if self.notes else self.store.append(event)
         except Exception as error:
-            raise RuntimeError(f"Không lưu được transcript: {error}") from error
+            raise RuntimeError(f"Could not save the transcript: {error}") from error
         with self._lock:
             self._visible[saved.utterance_id] = saved
             while len(self._visible) > 200:
@@ -91,7 +91,7 @@ class LiveTranscription:
             self._rolling.flush()
         except Exception as error:
             with self._lock:
-                self._error = RuntimeError(f"Nhận dạng/lưu transcript thất bại: {error}")
+                self._error = RuntimeError(f"Transcription or transcript saving failed: {error}")
         finally:
             # Release queued PCM even after a model/storage failure.
             while not self._pending.empty():

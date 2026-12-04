@@ -8,7 +8,7 @@ if exist "%~dp0.venv\Scripts\python.exe" (
 )
 if errorlevel 1 (
     echo.
-    echo Khong mo duoc ung dung. Xem huong dan cai dat trong README.md.
+    echo Could not open the application. See the setup instructions in README.md.
     pause
 )
 popd

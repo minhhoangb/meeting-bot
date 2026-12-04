@@ -2,9 +2,9 @@ import { ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } from 'disc
 
 export function createConsentButtons(sessionId, disabled = false) {
   return new ActionRowBuilder().addComponents(
-    new ButtonBuilder().setCustomId(`consent:accept:${sessionId}`).setLabel('Đồng ý ghi âm')
+    new ButtonBuilder().setCustomId(`consent:accept:${sessionId}`).setLabel('Agree to recording')
       .setStyle(ButtonStyle.Success).setDisabled(disabled),
-    new ButtonBuilder().setCustomId(`consent:withdraw:${sessionId}`).setLabel('Rút lại')
+    new ButtonBuilder().setCustomId(`consent:withdraw:${sessionId}`).setLabel('Withdraw consent')
       .setStyle(ButtonStyle.Secondary).setDisabled(disabled),
   );
 }
@@ -18,24 +18,24 @@ export async function disableConsentButtons(session) {
 export async function handleConsent(interaction, sessions) {
   const session = sessions.get(interaction.guildId);
   if (!session) {
-    return interaction.reply({ content: 'Hiện không có cuộc họp nào đang ghi.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'No meeting is currently being recorded.', flags: MessageFlags.Ephemeral });
   }
   const accept = interaction.customId === `consent:accept:${session.sessionId}`;
   const withdraw = interaction.customId === `consent:withdraw:${session.sessionId}`;
   if (!accept && !withdraw) {
-    return interaction.reply({ content: 'Nút này không thuộc cuộc họp đang ghi. Hãy dùng thông báo của cuộc họp hiện tại.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'This button does not belong to the current recording. Use the current meeting announcement.', flags: MessageFlags.Ephemeral });
   }
   if (session.state !== 'recording') {
-    return interaction.reply({ content: 'Phiên chưa sẵn sàng ghi hoặc đã dừng ghi âm.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'This session is not ready to record or has already stopped recording.', flags: MessageFlags.Ephemeral });
   }
   if (accept) {
     session.consent.accept(interaction.user.id, interaction.member?.displayName ?? interaction.user.username);
-    return interaction.reply({ content: 'Đã ghi nhận: giọng của bạn sẽ được ghi.', flags: MessageFlags.Ephemeral });
+    return interaction.reply({ content: 'Consent received: your voice will be recorded.', flags: MessageFlags.Ephemeral });
   }
   session.consent.withdraw(interaction.user.id);
   const deletion = session.recorder.discardUser(interaction.user.id);
   await Promise.all([deletion, interaction.deferReply({ flags: MessageFlags.Ephemeral })]);
-  return interaction.editReply({ content: 'Đã dừng ghi và xóa phần ghi âm của bạn.' });
+  return interaction.editReply({ content: 'Recording of your voice has stopped and your audio has been deleted.' });
 }
 
 // Who agreed to be recorded in the current session. Only these users' audio is captured.

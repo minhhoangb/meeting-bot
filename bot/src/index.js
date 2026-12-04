@@ -15,7 +15,7 @@ client.on(Events.InteractionCreate, async (interaction) => {
     else if (interaction.isButton() && interaction.customId.startsWith('consent:')) await handleConsent(interaction, sessions);
   } catch (error) {
     console.error(error);
-    const content = 'Có lỗi xảy ra, thử lại sau.';
+    const content = 'An error occurred. Please try again later.';
     if (interaction.deferred && !interaction.replied) {
       await interaction.editReply({ content, components: [] }).catch(() => {});
     } else if (interaction.replied) {

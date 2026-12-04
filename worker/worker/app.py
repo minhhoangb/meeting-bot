@@ -52,7 +52,7 @@ def create_app(
         transcript = format_transcript(merge(utterances))
         participants = list(names.values())
         if not transcript:
-            body = "Không nhận dạng được lời nói nào trong cuộc họp."
+            body = "No speech was recognized in this meeting."
         elif summarizer is None:
             body = fallback_body(transcript)
         else:

@@ -59,8 +59,8 @@ class RecordingSession:
 
     def notes_snapshot(self):
         return self._notes.snapshot() if self._notes else {
-            "markdown": "Chưa có ghi chú tổng hợp.", "status": "waiting",
-            "message": "Chưa bắt đầu tạo ghi chú.", "applied_seq": 0, "final": False}
+            "markdown": "No compiled notes yet.", "status": "waiting",
+            "message": "Note generation has not started.", "applied_seq": 0, "final": False}
 
     @property
     def elapsed(self) -> float:
@@ -188,7 +188,7 @@ class RecordingSession:
         try:
             self._pending.put_nowait(None)
         except queue.Full as error:
-            raise CaptureError("Hàng đợi lưu âm thanh quá tải khi tạm dừng") from error
+            raise CaptureError("The audio storage queue overflowed while pausing") from error
         self._save_metadata("paused")
 
     def resume(self) -> None:
