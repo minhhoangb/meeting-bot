@@ -31,3 +31,10 @@ class WhisperTranscriber:
     def transcribe(self, audio_path: Path) -> list[tuple[float, float, str]]:
         segments, _info = self._load().transcribe(str(audio_path), language=self.language, vad_filter=True)
         return [(s.start, s.end, s.text.strip()) for s in segments if s.text.strip()]
+
+    def transcribe_words(self, audio_path: Path, initial_prompt: str = "") -> list[tuple[float, float, str]]:
+        segments, _info = self._load().transcribe(
+            str(audio_path), language=self.language, vad_filter=True,
+            word_timestamps=True, initial_prompt=initial_prompt)
+        return [(w.start, w.end, w.word.strip()) for s in segments
+                for w in (s.words or []) if w.word.strip()]

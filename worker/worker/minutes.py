@@ -33,6 +33,9 @@ class OpenAICompatibleSummarizer:
 
     def summarize(self, transcript: str, participants: list[str]) -> str:
         user_message = f"Người tham dự: {', '.join(participants)}\n\nBản ghi:\n{transcript}"
+        return self.complete(SYSTEM_PROMPT, user_message)
+
+    def complete(self, system_prompt: str, user_message: str) -> str:
         response = self.client.post(
             f"{self.base_url}/chat/completions",
             headers={"Authorization": f"Bearer {self.api_key}"},
@@ -40,13 +43,16 @@ class OpenAICompatibleSummarizer:
                 "model": self.model,
                 "temperature": 0.2,
                 "messages": [
-                    {"role": "system", "content": SYSTEM_PROMPT},
+                    {"role": "system", "content": system_prompt},
                     {"role": "user", "content": user_message},
                 ],
             },
         )
         response.raise_for_status()
         return response.json()["choices"][0]["message"]["content"].strip()
+
+    def close(self) -> None:
+        self.client.close()
 
 
 def render_minutes(started_at: str, participants: list[str], body: str) -> str:

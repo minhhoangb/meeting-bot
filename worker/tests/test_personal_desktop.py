@@ -39,6 +39,15 @@ class FakeSession:
         self.levels = {"remote": 0.3, "mic": 0.1}
         self.missing_sources = []
         self.calls = []
+        self.backlog_seconds = 0
+        self.events = []
+
+    def transcript_snapshot(self):
+        return len(self.events), self.events
+
+    def notes_snapshot(self):
+        return getattr(self, "note_state", {"markdown": "Chưa có ghi chú.", "status": "disabled",
+            "message": "Chưa tạo ghi chú: chưa cấu hình LLM.", "applied_seq": 0, "final": False})
 
     def start(self):
         self.calls.append("start")
@@ -231,11 +240,14 @@ def test_window_records_real_wavs_with_fake_audio_backend(app, monkeypatch):
     from test_personal_capture import FakeBackend
     from worker.personal import capture, desktop
     from worker.personal.recording import RecordingSession
+    from test_personal_asr import ScriptedWords
 
     backend = FakeBackend()
     monkeypatch.setattr(capture, "_backend", lambda: backend)
     monkeypatch.setattr(desktop, "list_devices", backend.list_devices)
-    monkeypatch.setattr(desktop, "RecordingSession", RecordingSession)
+    from functools import partial
+    monkeypatch.setattr(desktop, "RecordingSession", partial(RecordingSession, note_model=None, transcriber=ScriptedWords(
+        [(0, .01, "cuộc họp")], [(0, .01, "microphone")])))
     app.refresh_devices()
     pump(app)
     app.loopback.set(next(iter(app.output_choices)))
@@ -259,3 +271,79 @@ def test_window_records_real_wavs_with_fake_audio_backend(app, monkeypatch):
     for source, sample in [("remote", b"\x01\x00"), ("mic", b"\x02\x00")]:
         with wave.open(str(directory / f"{source}.wav"), "rb") as saved:
             assert saved.readframes(960) == sample * 960
+    assert "cuộc họp" in app.transcript.get("1.0", "end")
+    assert "microphone" in app.transcript.get("1.0", "end")
+
+
+def test_transcript_revisions_replace_text_and_backlog_is_visible(app):
+    from worker.personal.models import TranscriptEvent
+    prepare(app)
+    app.start()
+    pump(app)
+    session = app.session
+    session.events = [TranscriptEvent(1, "remote-1", 1, "remote", 0, 1000, "cần kiểm tra", "partial")]
+    session.backlog_seconds = 15
+    time.sleep(.1)
+    app.root.update()
+    assert "cần kiểm tra" in app.transcript.get("1.0", "end")
+    assert "tạm" in app.transcript.get("1.0", "end").lower()
+    assert "15" in app.processing.get()
+    session.events = [TranscriptEvent(2, "remote-1", 2, "remote", 0, 2000, "cần kiểm tra trước khi triển khai", "final")]
+    session.transcript_snapshot = lambda: (2, session.events)
+    app.stop()
+    pump(app)
+    text = app.transcript.get("1.0", "end")
+    assert text.count("cần kiểm tra") == 1
+    assert "trước khi triển khai" in text
+    assert "Âm thanh cuộc họp" in text
+
+
+def test_slow_stop_keeps_ui_polling_and_displays_final_events(app, monkeypatch):
+    from threading import Event
+    from worker.personal.models import TranscriptEvent
+    entered, release = Event(), Event()
+
+    def slow_stop(session):
+        entered.set()
+        assert release.wait(3)
+        session.events = [TranscriptEvent(1, "mic-1", 1, "mic", 0, 1000, "câu cuối", "final")]
+
+    monkeypatch.setattr(FakeSession, "stop", slow_stop)
+    prepare(app)
+    app.start()
+    pump(app)
+    app.stop()
+    try:
+        assert entered.wait(1)
+        tick = []
+        app.root.after(1, lambda: tick.append(True))
+        time.sleep(.02)
+        app.root.update()
+        assert tick == [True]
+        assert app.busy
+    finally:
+        release.set()
+    pump(app)
+    assert "câu cuối" in app.transcript.get("1.0", "end")
+
+
+def test_notes_status_and_last_good_notes_remain_visible_after_stop(app):
+    prepare(app)
+    app.start()
+    pump(app)
+    app.session.note_state = {"markdown": "# API\n\n- Chưa chốt lịch. Nguồn: a@2",
+        "status": "error", "message": "Không tạo được ghi chú; giữ bản tốt gần nhất.",
+        "applied_seq": 2, "final": False}
+    time.sleep(.1)
+    app.root.update()
+    assert "Chưa chốt lịch" in app.notes.get("1.0", "end")
+    assert "giữ bản tốt" in app.notes_processing.get()
+    app.stop()
+    pump(app)
+    assert "Chưa chốt lịch" in app.notes.get("1.0", "end")
+    assert "giữ bản tốt" in app.notes_processing.get()
+
+
+def test_external_llm_disclosure_is_shown_before_start(app):
+    assert "LLM" in app.ai_notice.cget("text")
+    assert "bên ngoài" in app.ai_notice.cget("text")
