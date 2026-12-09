@@ -46,7 +46,18 @@ Whisper runs locally (CPU/int8, Vietnamese), using `WHISPER_MODEL` from `.env`, 
 
 Requirements pin PyAV 18.1.1 for compatibility with faster-whisper 1.2.1; PyAV 19 causes WAV decoding errors. Existing environments should rerun the requirements installation command above.
 
-A test on December 3, 2026 used `small`, CPU/int8, and a 14.09-second synthetic English WAV: processing one file took 3.23 seconds, but incremental ASR in 2-second steps took 19.28 seconds (RTF 1.37). **The incremental path did not keep up with real time in this test.** WER 0 on this short sample does not establish accuracy for Vietnamese or real meetings; end-to-end latency and simultaneous sources have not been measured.
+A test on December 3, 2026 used `small`, CPU/int8, and a 14.09-second synthetic English WAV: processing one file took 3.23 seconds, but incremental ASR in 2-second steps took 19.28 seconds (RTF 1.37). **The incremental path did not keep up with real time in this test.** WER 0 on this short sample does not establish accuracy for Vietnamese or real meetings.
+
+On December 9, 2026, a Vietnamese evaluation used the first 12 public [FLEURS](https://huggingface.co/datasets/google/fleurs) `vi_vn/test` archive clips (145.08 seconds, 351 reference tokens), `small` CPU/int8, and an Intel i7-12700H. Two real-time file replays swapped the inputs between microphone and meeting-audio labels, exercising the actual recording writer, ASR, journal, and Tk transcript widget. Playback lasted 81.84 seconds, with both sources active for the first 63.24 seconds. The model was warm and LLM notes were disabled.
+
+| Measurement | Observed result across the two replays |
+|---|---|
+| Incremental processing | RTF 5.183–5.220 per combined audio second; completion after 754.00–759.34 seconds, including 672.16–677.50 seconds after playback ended |
+| Transcript display latency | Per-source partial-revision P95: 584.26–652.06 seconds behind the ASR-estimated word end; journal-to-widget P95: 0.099–0.103 seconds |
+| Audio backlog | Observed peak: 101.10–110.08 combined audio seconds; drained to zero without runtime errors |
+| Recognition errors | Aggregate whitespace/syllable-token WER: 33.90–35.33%; per-source WER: 23.90–44.79%, with substantial missing content in one input stream |
+
+**The current incremental path did not keep up with this two-source Vietnamese workload.** Separate-file processing was faster (67.36 seconds, RTF 0.464, WER 21.65%), which does not represent incremental performance. WER preserves Vietnamese diacritics and number spelling; queue samples are taken every 20 ms. The clips all have male voice labels and are read speech, not natural meetings. Physical microphone/loopback capture, reference-aligned word latency, LLM contention, and Linux remain unmeasured. Local evidence and reproduction scripts are in `data/vi-evaluation/report.md`, `result.json`, and the per-trial WAV/journal/trace folders; these remain ignored by git. A trial affected by harness Tk cleanup errors was excluded and replaced with a fresh-process replay; the harness cleanup fix passed a two-lifecycle Tk smoke check.
 
 Loopback captures **all audio** on the selected output, including other applications. Use headphones to reduce echo. ASR and notes flows have been tested with fake components; real LLM quality and physical Linux devices still need separate validation. Native inference has no timeout or forced cancellation: devices close first, and the UI stays responsive while waiting for ASR at the end. The LLM uses the existing HTTP timeout (120 seconds per network operation); stopping waits for the current pass and the final pass. Each pass sends the entire latest transcript and topic registry; long sessions may exceed the provider's context window, reporting an error while preserving the last good version. If the process is killed, untranscribed content may exist only in WAV files; automatic audio retry/rebuild is not implemented.
 
