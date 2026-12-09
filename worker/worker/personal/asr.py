@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import re
 import tempfile
+import time
 import wave
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,6 +26,7 @@ class _Source:
     current: TranscriptEvent | None = None
     counter: int = 0
     prompt: str = ""
+    interval_seconds: float = 2.0
 
     @property
     def end_ms(self):
@@ -56,10 +58,10 @@ class RollingTranscriber:
             state.committed_ms = -1
             state.committed_words = []
         # Even an unusually large input frame cannot overrun the rolling window.
-        stride = 2 * state.channels * state.rate * 2
         offset = 0
         capacity_bytes = 30 * state.channels * state.rate * 2
         while offset < len(frame.pcm):
+            stride = max(1, round(state.interval_seconds * state.rate)) * state.channels * 2
             size = min(stride, len(frame.pcm) - offset, capacity_bytes - len(state.pcm))
             state.pcm.extend(frame.pcm[offset:offset + size])
             offset += size
@@ -92,6 +94,7 @@ class RollingTranscriber:
 
     def _decode(self, source, state, final=False):
         if len(state.pcm) != state.decoded_bytes:
+            started = time.perf_counter()
             with tempfile.TemporaryDirectory(prefix="meeting-asr-") as directory:
                 path = Path(directory) / "window.wav"
                 with wave.open(str(path), "wb") as audio:
@@ -100,6 +103,9 @@ class RollingTranscriber:
                     audio.setframerate(state.rate)
                     audio.writeframes(state.pcm)
                 raw = self.transcriber.transcribe_words(path, initial_prompt=state.prompt)
+            # Leave headroom for both sources without replaying every short arrival.
+            state.interval_seconds = max(2.0, min(12.0,
+                (time.perf_counter() - started) * len(self._sources) * 1.25))
             words = []
             for start, end, text in raw:
                 if not (math.isfinite(start) and math.isfinite(end) and 0 <= start <= end
@@ -148,9 +154,10 @@ class RollingTranscriber:
             self._emit(source, state, tail, "partial")
             state.previous = tail
         state.decoded_bytes = len(state.pcm)
-        if capacity and not final:
+        if not final:
             # shortcut: a 30s capacity commit uses the latest hypothesis; tune on real speech.
-            trim_ms = max(0, cutoff - state.base_ms)
+            trim_end = cutoff if capacity else min(cutoff, state.committed_ms - 3000)
+            trim_ms = max(0, trim_end - state.base_ms)
             samples = int(trim_ms * state.rate / 1000)
             trim_bytes = samples * 2 * state.channels
             del state.pcm[:trim_bytes]
